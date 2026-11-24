@@ -1,4 +1,4 @@
-package com.example.pulih_bunda
+package id.ac.esaunggul.pulih_bunda
 
 import io.flutter.embedding.android.FlutterActivity
 
