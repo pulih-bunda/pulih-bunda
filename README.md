@@ -68,13 +68,21 @@ android/ ios/ web/ ...   berkas platform bawaan Flutter
 Prasyarat: Flutter SDK, Android Studio atau VS Code, dan Git. Pastikan `flutter doctor` tidak menampilkan error pada bagian Flutter dan Android toolchain.
 
 ```bash
-git clone https://github.com/pulih-bunda/pulih-bunda-app.git
-cd pulih-bunda-app
+git clone https://github.com/pulih-bunda/pulih-bunda.git
+cd pulih-bunda
 flutter pub get
 flutter run
 ```
 
 Pilih emulator Android atau HP Android dengan USB debugging aktif sebagai perangkat.
+
+Untuk membuat APK rilis:
+
+```bash
+flutter build apk --release
+```
+
+Hasil: `build/app/outputs/flutter-apk/app-release.apk`. APK juga bisa dibangun lewat GitHub Actions (tab **Actions** > **Build APK**).
 
 ## Status
 
