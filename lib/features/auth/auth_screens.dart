@@ -179,6 +179,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _pass = TextEditingController();
   bool _hide = true;
   bool _submitted = false;
+  String? _authError;
 
   @override
   void dispose() {
@@ -189,8 +190,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   String? get _emailError {
     if (!_submitted) return null;
-    if (_email.text.trim().isEmpty) return 'Email wajib diisi';
-    if (!_emailRe.hasMatch(_email.text.trim())) return 'Format email belum benar';
+    final v = _email.text.trim();
+    if (v.isEmpty) return 'Email wajib diisi';
+    if (!_emailRe.hasMatch(v)) return 'Format email belum benar';
     return null;
   }
 
@@ -201,10 +203,20 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _submit() {
-    setState(() => _submitted = true);
+    setState(() {
+      _submitted = true;
+      _authError = null;
+    });
     if (_emailError != null || _passError != null) return;
-    // TODO(api): POST /api/auth/login. Saat ini mock lokal.
-    context.read<AuthProvider>().signIn(role: widget.role, email: _email.text.trim());
+    final err = context.read<AuthProvider>().login(
+          role: widget.role,
+          email: _email.text.trim(),
+          password: _pass.text,
+        );
+    if (err != null) {
+      setState(() => _authError = err);
+      return;
+    }
     Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
@@ -261,7 +273,20 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
           const SizedBox(height: 8),
+          if (_authError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(_authError!, style: PbText.caption.copyWith(color: PbColors.roseDeep)),
+            ),
           PbPrimaryButton(label: 'Masuk', onPressed: _submit),
+          const SizedBox(height: 12),
+          Center(
+            child: Text(
+              'Akun demo: admin@pulihbunda.id atau user@pulihbunda.id / ${AuthProvider.demoPassword}',
+              style: PbText.caption,
+              textAlign: TextAlign.center,
+            ),
+          ),
         ],
       ),
     );
@@ -282,6 +307,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _pass = TextEditingController();
   bool _hide = true;
   bool _submitted = false;
+  String? _authError;
 
   @override
   void dispose() {
@@ -301,15 +327,28 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String? get _passError => _submitted && _pass.text.length < 8 ? 'Kata sandi minimal 8 karakter' : null;
 
   void _submit() {
-    setState(() => _submitted = true);
+    setState(() {
+      _submitted = true;
+      _authError = null;
+    });
     if (_nameError != null || _emailError != null || _passError != null) return;
+    final auth = context.read<AuthProvider>();
+    final err = auth.registerAccount(
+      name: _name.text.trim(),
+      email: _email.text.trim(),
+      password: _pass.text,
+    );
+    if (err != null) {
+      setState(() => _authError = err);
+      return;
+    }
     if (widget.role == UserRole.ibu) {
       Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => BabyProfileScreen(name: _name.text.trim(), email: _email.text.trim()),
       ));
     } else {
       // TODO(api): POST /api/auth/register.
-      context.read<AuthProvider>().signIn(role: widget.role, email: _email.text.trim(), name: _name.text);
+      auth.signIn(role: widget.role, email: _email.text.trim(), name: _name.text);
       Navigator.of(context).popUntil((r) => r.isFirst);
     }
   }
@@ -359,6 +398,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ),
           ),
           const SizedBox(height: 24),
+          if (_authError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(_authError!, style: PbText.caption.copyWith(color: PbColors.roseDeep)),
+            ),
           PbPrimaryButton(label: widget.role == UserRole.ibu ? 'Lanjut' : 'Daftar', onPressed: _submit),
         ],
       ),
