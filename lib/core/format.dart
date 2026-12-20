@@ -23,3 +23,13 @@ DateTime addMonths(DateTime d, int months) {
 String ageLabel(int months) => months == 0 ? '0-24 jam' : '$months bulan';
 
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+
+/// Waktu perubahan untuk sinkronisasi (UTC ISO-8601).
+String isoNow() => DateTime.now().toUtc().toIso8601String();
+
+/// Normalisasi timestamp dari cloud/local menjadi UTC ISO-8601 agar bisa dibandingkan.
+String normIso(String? value) {
+  if (value == null || value.isEmpty) return '';
+  final parsed = DateTime.tryParse(value);
+  return parsed == null ? value : parsed.toUtc().toIso8601String();
+}
