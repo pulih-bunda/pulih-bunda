@@ -43,7 +43,7 @@ class _AuthScaffold extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (showBack) const PbPageHeader(title: '').toBackOnly(context),
+                  if (showBack) const PbPageHeader(title: ''),
                   child,
                   const SizedBox(height: 24),
                   if (bottom != null) bottom!,
@@ -56,29 +56,6 @@ class _AuthScaffold extends StatelessWidget {
       ),
     );
   }
-}
-
-extension on PbPageHeader {
-  Widget toBackOnly(BuildContext context) => Row(
-        children: [
-          InkWell(
-            customBorder: const CircleBorder(),
-            onTap: () => Navigator.of(context).maybePop(),
-            child: SizedBox(
-              width: 48,
-              height: 48,
-              child: Center(
-                child: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: const BoxDecoration(shape: BoxShape.circle, color: PbColors.roseTint),
-                  child: const Icon(Icons.arrow_back, size: 20, color: PbColors.rose),
-                ),
-              ),
-            ),
-          ),
-        ],
-      );
 }
 
 class _Logo extends StatelessWidget {
@@ -107,6 +84,50 @@ class _Heading extends StatelessWidget {
       );
 }
 
+class _ErrorText extends StatelessWidget {
+  const _ErrorText(this.message);
+  final String message;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(message, style: PbText.caption.copyWith(color: PbColors.roseDeep)),
+      );
+}
+
+class _SentCard extends StatelessWidget {
+  const _SentCard({required this.title, required this.body, required this.buttonLabel, required this.onPressed});
+  final String title;
+  final String body;
+  final String buttonLabel;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return _AuthScaffold(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 56),
+          Center(
+            child: Container(
+              width: 80,
+              height: 80,
+              decoration: const BoxDecoration(shape: BoxShape.circle, color: PbColors.roseTint),
+              child: const Icon(Icons.mail_outline, size: 36, color: PbColors.rose),
+            ),
+          ),
+          const SizedBox(height: 32),
+          _Heading(title, 'Bunda'),
+          const SizedBox(height: 12),
+          Text(body, style: PbText.bodySecondary),
+          const SizedBox(height: 32),
+          PbPrimaryButton(label: buttonLabel, onPressed: onPressed),
+        ],
+      ),
+    );
+  }
+}
+
 /// 01 - Pilih Peran
 class RoleScreen extends StatelessWidget {
   const RoleScreen({super.key});
@@ -122,7 +143,6 @@ class RoleScreen extends StatelessWidget {
           children: [
             const _Logo(size: 64),
             const SizedBox(height: 28),
-            // TODO(design): salin teks persis dari frame "01 - Pilih Peran".
             const _Heading('Selamat datang di', 'Pulih Bunda'),
             const SizedBox(height: 16),
             const Text(
@@ -179,6 +199,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _pass = TextEditingController();
   bool _hide = true;
   bool _submitted = false;
+  bool _busy = false;
   String? _authError;
 
   @override
@@ -202,22 +223,24 @@ class _LoginScreenState extends State<LoginScreen> {
     return null;
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     setState(() {
       _submitted = true;
       _authError = null;
     });
-    if (_emailError != null || _passError != null) return;
-    final err = context.read<AuthProvider>().login(
+    if (_emailError != null || _passError != null || _busy) return;
+    setState(() => _busy = true);
+    final err = await context.read<AuthProvider>().login(
           role: widget.role,
           email: _email.text.trim(),
           password: _pass.text,
         );
-    if (err != null) {
-      setState(() => _authError = err);
-      return;
-    }
-    Navigator.of(context).popUntil((r) => r.isFirst);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _authError = err;
+    });
+    if (err == null) Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
   @override
@@ -225,9 +248,11 @@ class _LoginScreenState extends State<LoginScreen> {
     return _AuthScaffold(
       bottom: Center(
         child: TextButton(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => RegisterScreen(role: widget.role)),
-          ),
+          onPressed: _busy
+              ? null
+              : () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => RegisterScreen(role: widget.role)),
+                  ),
           child: const Text('Belum punya akun? Daftar', style: TextStyle(color: PbColors.rose, fontWeight: FontWeight.w700)),
         ),
       ),
@@ -266,27 +291,17 @@ class _LoginScreenState extends State<LoginScreen> {
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const ForgotPasswordScreen()),
-              ),
+              onPressed: _busy
+                  ? null
+                  : () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const ForgotPasswordScreen()),
+                      ),
               child: const Text('Lupa kata sandi?', style: TextStyle(color: PbColors.rose)),
             ),
           ),
           const SizedBox(height: 8),
-          if (_authError != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(_authError!, style: PbText.caption.copyWith(color: PbColors.roseDeep)),
-            ),
-          PbPrimaryButton(label: 'Masuk', onPressed: _submit),
-          const SizedBox(height: 12),
-          Center(
-            child: Text(
-              'Akun demo: admin@pulihbunda.id atau user@pulihbunda.id / ${AuthProvider.demoPassword}',
-              style: PbText.caption,
-              textAlign: TextAlign.center,
-            ),
-          ),
+          if (_authError != null) _ErrorText(_authError!),
+          PbPrimaryButton(label: 'Masuk', loading: _busy, onPressed: _submit),
         ],
       ),
     );
@@ -307,6 +322,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _pass = TextEditingController();
   bool _hide = true;
   bool _submitted = false;
+  bool _busy = false;
+  bool _emailSent = false;
   String? _authError;
 
   @override
@@ -326,35 +343,41 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   String? get _passError => _submitted && _pass.text.length < 8 ? 'Kata sandi minimal 8 karakter' : null;
 
-  void _submit() {
+  Future<void> _submit() async {
     setState(() {
       _submitted = true;
       _authError = null;
     });
-    if (_nameError != null || _emailError != null || _passError != null) return;
-    final auth = context.read<AuthProvider>();
-    final err = auth.registerAccount(
-      name: _name.text.trim(),
-      email: _email.text.trim(),
-      password: _pass.text,
-    );
-    if (err != null) {
-      setState(() => _authError = err);
-      return;
-    }
-    if (widget.role == UserRole.ibu) {
-      Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => BabyProfileScreen(name: _name.text.trim(), email: _email.text.trim()),
-      ));
-    } else {
-      // TODO(api): POST /api/auth/register.
-      auth.signIn(role: widget.role, email: _email.text.trim(), name: _name.text);
+    if (_nameError != null || _emailError != null || _passError != null || _busy) return;
+    setState(() => _busy = true);
+    final res = await context.read<AuthProvider>().register(
+          name: _name.text.trim(),
+          email: _email.text.trim(),
+          password: _pass.text,
+          role: widget.role,
+        );
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _authError = res.error;
+      _emailSent = res.ok && res.needsEmailConfirmation;
+    });
+    if (res.ok && !res.needsEmailConfirmation) {
       Navigator.of(context).popUntil((r) => r.isFirst);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_emailSent) {
+      return _SentCard(
+        title: 'Cek email',
+        body: 'Kami mengirim tautan verifikasi ke ${_email.text.trim()}. '
+            'Buka tautan tersebut, lalu kembali dan masuk dengan email dan kata sandi Bunda.',
+        buttonLabel: 'Kembali ke halaman masuk',
+        onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
+      );
+    }
     return _AuthScaffold(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -398,23 +421,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ),
           ),
           const SizedBox(height: 24),
-          if (_authError != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(_authError!, style: PbText.caption.copyWith(color: PbColors.roseDeep)),
-            ),
-          PbPrimaryButton(label: widget.role == UserRole.ibu ? 'Lanjut' : 'Daftar', onPressed: _submit),
+          if (_authError != null) _ErrorText(_authError!),
+          PbPrimaryButton(label: 'Daftar', loading: _busy, onPressed: _submit),
         ],
       ),
     );
   }
 }
 
-/// 01c - Profil Bayi (hanya ibu)
+/// 01c - Profil Bayi (onboarding ibu setelah email terverifikasi & masuk)
 class BabyProfileScreen extends StatefulWidget {
-  const BabyProfileScreen({super.key, required this.name, required this.email});
-  final String name;
-  final String email;
+  const BabyProfileScreen({super.key});
   @override
   State<BabyProfileScreen> createState() => _BabyProfileScreenState();
 }
@@ -425,6 +442,7 @@ class _BabyProfileScreenState extends State<BabyProfileScreen> {
   DateTime? _birth;
   String? _gender;
   bool _submitted = false;
+  bool _busy = false;
 
   @override
   void dispose() {
@@ -451,20 +469,22 @@ class _BabyProfileScreenState extends State<BabyProfileScreen> {
 
   Future<void> _save() async {
     setState(() => _submitted = true);
-    if (_baby.text.trim().isEmpty || _birth == null || _gender == null) return;
+    if (_baby.text.trim().isEmpty || _birth == null || _gender == null || _busy) return;
     final auth = context.read<AuthProvider>();
     final imun = context.read<ImmunizationProvider>();
-    final nav = Navigator.of(context);
-    // TODO(api): POST /api/auth/register lalu POST /api/children.
-    auth.setBaby(name: _baby.text.trim(), birth: _birth!, gender: _gender!);
-    await imun.setupForChild(auth.childId, _birth!);
-    auth.signIn(role: UserRole.ibu, email: widget.email, name: widget.name);
-    nav.popUntil((r) => r.isFirst);
+    setState(() => _busy = true);
+    await auth.saveChild(name: _baby.text.trim(), birth: _birth!, gender: _gender!);
+    final childId = auth.childId;
+    if (childId != null) await imun.ensureSetup(childId, auth.babyBirth);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
   @override
   Widget build(BuildContext context) {
     return _AuthScaffold(
+      showBack: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -529,7 +549,100 @@ class _BabyProfileScreenState extends State<BabyProfileScreen> {
               child: Text('Pilih jenis kelamin', style: PbText.caption.copyWith(color: PbColors.roseDeep)),
             ),
           const SizedBox(height: 32),
-          PbPrimaryButton(label: 'Simpan dan mulai', onPressed: _save),
+          PbPrimaryButton(label: 'Simpan dan mulai', loading: _busy, onPressed: _save),
+        ],
+      ),
+    );
+  }
+}
+
+/// 01e - Buat kata sandi baru setelah membuka tautan reset dari email.
+class ResetPasswordScreen extends StatefulWidget {
+  const ResetPasswordScreen({super.key});
+  @override
+  State<ResetPasswordScreen> createState() => _ResetPasswordScreenState();
+}
+
+class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
+  final _pass = TextEditingController();
+  final _confirm = TextEditingController();
+  bool _hide = true;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _pass.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    if (_pass.text.length < 8) {
+      setState(() => _error = 'Kata sandi minimal 8 karakter');
+      return;
+    }
+    if (_pass.text != _confirm.text) {
+      setState(() => _error = 'Konfirmasi kata sandi belum sama');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final err = await context.read<AuthProvider>().completePasswordRecovery(_pass.text);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = err;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _AuthScaffold(
+      showBack: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 24),
+          const _Logo(),
+          const SizedBox(height: 20),
+          const _Heading('Buat kata sandi', 'baru'),
+          const SizedBox(height: 12),
+          const Text('Masukkan kata sandi baru untuk akun PulihBunda Anda.', style: PbText.bodySecondary),
+          const SizedBox(height: 24),
+          PbTextField(
+            label: 'Kata sandi baru',
+            hint: 'Minimal 8 karakter',
+            controller: _pass,
+            obscure: _hide,
+            onChanged: (_) => setState(() {}),
+            suffix: IconButton(
+              tooltip: _hide ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi',
+              icon: Icon(_hide ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20),
+              onPressed: () => setState(() => _hide = !_hide),
+            ),
+          ),
+          const SizedBox(height: 16),
+          PbTextField(
+            label: 'Ulangi kata sandi baru',
+            hint: 'Ketik ulang kata sandi',
+            controller: _confirm,
+            obscure: _hide,
+            errorText: _error,
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 24),
+          PbPrimaryButton(label: 'Simpan dan masuk', loading: _busy, onPressed: _submit),
+          const SizedBox(height: 12),
+          Center(
+            child: TextButton(
+              onPressed: _busy ? null : () => context.read<AuthProvider>().cancelPasswordRecovery(),
+              child: const Text('Batal', style: TextStyle(color: PbColors.rose)),
+            ),
+          ),
         ],
       ),
     );
@@ -547,6 +660,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _email = TextEditingController();
   bool _sent = false;
   bool _submitted = false;
+  bool _busy = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -554,33 +669,34 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     super.dispose();
   }
 
+  Future<void> _submit() async {
+    setState(() {
+      _submitted = true;
+      _error = null;
+    });
+    if (!_emailRe.hasMatch(_email.text.trim()) || _busy) return;
+    setState(() => _busy = true);
+    final err = await context.read<AuthProvider>().sendPasswordReset(_email.text.trim());
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = err;
+      _sent = err == null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_sent) {
-      return _AuthScaffold(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 56),
-            Center(
-              child: Container(
-                width: 80,
-                height: 80,
-                decoration: const BoxDecoration(shape: BoxShape.circle, color: PbColors.roseTint),
-                child: const Icon(Icons.mail_outline, size: 36, color: PbColors.rose),
-              ),
-            ),
-            const SizedBox(height: 32),
-            const _Heading('Cek email', 'Bunda'),
-            const SizedBox(height: 12),
-            Text('Kami mengirim petunjuk ke ${_email.text.trim()}.', style: PbText.bodySecondary),
-            const SizedBox(height: 32),
-            PbPrimaryButton(label: 'Kembali masuk', onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst)),
-          ],
-        ),
+      return _SentCard(
+        title: 'Cek email',
+        body: 'Kami mengirim petunjuk reset kata sandi ke ${_email.text.trim()}. '
+            'Buka tautan di email tersebut untuk membuat kata sandi baru.',
+        buttonLabel: 'Kembali masuk',
+        onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
       );
     }
-    final err = _submitted && !_emailRe.hasMatch(_email.text.trim()) ? 'Format email belum benar' : null;
+    final formatErr = _submitted && !_emailRe.hasMatch(_email.text.trim()) ? 'Format email belum benar' : null;
     return _AuthScaffold(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -597,18 +713,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             hint: 'nama@email.com',
             controller: _email,
             keyboardType: TextInputType.emailAddress,
-            errorText: err,
+            errorText: formatErr,
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 20),
-          PbPrimaryButton(
-            label: 'Kirim petunjuk',
-            onPressed: () {
-              setState(() => _submitted = true);
-              // TODO(api): endpoint reset kata sandi belum ada di kontrak M2.
-              if (_emailRe.hasMatch(_email.text.trim())) setState(() => _sent = true);
-            },
-          ),
+          if (_error != null) _ErrorText(_error!),
+          PbPrimaryButton(label: 'Kirim petunjuk', loading: _busy, onPressed: _submit),
         ],
       ),
     );
