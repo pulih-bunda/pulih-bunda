@@ -1,25 +1,97 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+
+import '../../core/db.dart';
 import '../../core/models.dart';
+import '../../core/notifications.dart';
+import '../sync/sync_service.dart';
 import 'immunization_repository.dart';
 
+enum SubmitStatus { success, queued, error }
+
+class SubmitResult {
+  const SubmitResult(this.status);
+  final SubmitStatus status;
+}
+
 class ImmunizationProvider extends ChangeNotifier {
+  ImmunizationProvider() {
+    SyncService.instance.addListener(_onSync);
+  }
+
   final ImmunizationRepository repo = ImmunizationRepository();
   List<Immunization> items = [];
   bool reminderOn = true;
 
+  String? _childId;
+  DateTime? _birth;
+  DateTime? _lastSeenSync;
+
+  @override
+  void dispose() {
+    SyncService.instance.removeListener(_onSync);
+    super.dispose();
+  }
+
+  void _onSync() {
+    final sync = SyncService.instance;
+    if (!sync.hasSession) return;
+    final last = sync.lastSyncedAt;
+    if (last == null || last == _lastSeenSync) return;
+    _lastSeenSync = last;
+    unawaited(_refreshLocal());
+  }
+
   Future<void> load() async {
+    final db = await AppDb.get();
+    final profiles = await db.query('profiles', limit: 1);
+    if (profiles.isNotEmpty) {
+      reminderOn = ((profiles.first['reminder_on'] as int?) ?? 1) == 1;
+    }
     items = await repo.list();
     notifyListeners();
   }
 
-  Future<void> ensureSetup(String childId, DateTime birth) async {
+  Future<void> _refreshLocal() async {
+    final childId = _childId;
+    final birth = _birth;
+    if (childId != null && birth != null) {
+      await repo.setupForChild(childId, birth);
+    }
     await load();
-    if (items.isEmpty) await setupForChild(childId, birth);
+    _rescheduleNotifications();
+  }
+
+  /// Dipanggil setelah login / profil bayi tersimpan.
+  Future<void> ensureSetup(String childId, DateTime birth) async {
+    _childId = childId;
+    _birth = birth;
+    await repo.setupForChild(childId, birth);
+    await load();
+    if (reminderOn) {
+      try {
+        await AppNotifications.requestPermission();
+      } catch (_) {}
+    }
+    _rescheduleNotifications();
+    unawaited(SyncService.instance.sync());
   }
 
   Future<void> setupForChild(String childId, DateTime birth) async {
-    await repo.regenerate(childId, birth);
+    _childId = childId;
+    _birth = birth;
+    await repo.setupForChild(childId, birth);
     await load();
+    await SyncService.instance.sync();
+  }
+
+  void _rescheduleNotifications() {
+    if (!reminderOn) {
+      unawaited(AppNotifications.cancelAll().catchError((_) {}));
+      return;
+    }
+    unawaited(AppNotifications.scheduleAll(items).catchError((_) {}));
   }
 
   Immunization? byId(String id) {
@@ -29,7 +101,7 @@ class ImmunizationProvider extends ChangeNotifier {
     return null;
   }
 
-  /// Imunisasi terdekat yang belum Sudah.
+  /// Imunisasi terdekat yang belum selesai.
   Immunization? get next {
     for (final i in items) {
       if (!i.isDone) return i;
@@ -44,32 +116,43 @@ class ImmunizationProvider extends ChangeNotifier {
     return null;
   }
 
-  void setReminder(bool v) {
+  Future<void> setReminder(bool v) async {
     reminderOn = v;
     notifyListeners();
-    // TODO(notif): pasang/batalkan notifikasi lokal 1 hari sebelum jadwal.
+    await repo.setReminder(v);
+    if (v) {
+      try {
+        await AppNotifications.requestPermission();
+      } catch (_) {}
+      _rescheduleNotifications();
+    } else {
+      try {
+        await AppNotifications.cancelAll();
+      } catch (_) {}
+    }
+    unawaited(SyncService.instance.sync());
   }
 
+  /// Simpan status selesai di perangkat lalu kirim ke cloud.
   Future<SubmitResult> mark(String id, DateTime date, String place) async {
-    final r = await repo.mark(id, date, place);
+    await repo.markDone(id, date, place);
     await load();
-    return r;
+    _rescheduleNotifications();
+    final ok = await SyncService.instance.sync();
+    await load();
+    if (ok) return const SubmitResult(SubmitStatus.success);
+    final err = SyncService.instance.lastError ?? '';
+    if (err.contains('koneksi')) return const SubmitResult(SubmitStatus.queued);
+    return const SubmitResult(SubmitStatus.error);
   }
 
+  /// Coba kirim ulang data yang belum tersinkron.
   Future<SubmitResult> resend(String id) async {
-    final r = await repo.resend(id);
+    final ok = await SyncService.instance.sync();
     await load();
-    return r;
-  }
-
-  Future<bool> checkStatus(String id) async {
-    final ok = await repo.checkStatus(id);
-    await load();
-    return ok;
-  }
-
-  Future<void> acceptServer(String id, String date, String place) async {
-    await repo.acceptServer(id, date, place);
-    await load();
+    if (ok) return const SubmitResult(SubmitStatus.success);
+    final err = SyncService.instance.lastError ?? '';
+    if (err.contains('koneksi')) return const SubmitResult(SubmitStatus.queued);
+    return const SubmitResult(SubmitStatus.error);
   }
 }
