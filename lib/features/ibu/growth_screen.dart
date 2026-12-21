@@ -1,28 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../core/content_icons.dart';
+import '../../core/models.dart';
 import '../../shared/theme/pb_theme.dart';
 import '../../shared/widgets/pb_widgets.dart';
-
-/// CONTOH KONTEN (draf). TODO(content): tinjau terhadap rujukan resmi sebelum rilis.
-const _groups = <String, List<(String, IconData)>>{
-  '0-1 bulan': [
-    ('Tatap wajah bayi sambil berbicara pelan', Icons.visibility_outlined),
-    ('Dekap dan sentuh bayi dengan lembut', Icons.child_care),
-    ('Perdengarkan suara atau nyanyian lembut', Icons.music_note_outlined),
-    ('Tunjukkan benda kontras di depan mata bayi', Icons.back_hand_outlined),
-  ],
-  '2-3 bulan': [
-    ('Ajak bayi tersenyum dan berbalas suara', Icons.visibility_outlined),
-    ('Latih tengkurap sebentar saat bayi terjaga dan diawasi', Icons.child_care),
-    ('Dengarkan musik atau cerita sederhana', Icons.music_note_outlined),
-    ('Beri mainan yang mudah digenggam', Icons.back_hand_outlined),
-  ],
-  '4-6 bulan': [
-    ('Letakkan mainan agar bayi berusaha meraih', Icons.visibility_outlined),
-    ('Ajak bermain cilukba', Icons.child_care),
-    ('Tirukan suara yang bayi buat', Icons.music_note_outlined),
-    ('Biarkan bayi meraba berbagai tekstur aman', Icons.back_hand_outlined),
-  ],
-};
+import '../auth/auth_provider.dart';
+import '../content/content_provider.dart';
 
 class GrowthScreen extends StatefulWidget {
   const GrowthScreen({super.key});
@@ -31,13 +14,34 @@ class GrowthScreen extends StatefulWidget {
 }
 
 class _GrowthScreenState extends State<GrowthScreen> {
-  String _age = '0-1 bulan';
-  final Map<String, Set<int>> _done = {};
+  String? _age;
+  bool _logging = false;
 
   @override
   Widget build(BuildContext context) {
-    final items = _groups[_age]!;
-    final done = _done.putIfAbsent(_age, () => {});
+    final auth = context.watch<AuthProvider>();
+    final content = context.watch<ContentProvider>();
+    final groups = content.stimulationAgeGroups;
+    if (groups.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        children: const [
+          PbPageHeader(title: 'Tumbuh Kembang', showBack: false),
+          PbCard(
+            child: Text(
+              'Konten stimulasi belum termuat. Pastikan perangkat terhubung internet lalu buka kembali halaman ini.',
+              style: PbText.bodySecondary,
+            ),
+          ),
+        ],
+      );
+    }
+    final babyGroup = ageGroupForMonths(ageInMonths(auth.babyBirth, DateTime.now()));
+    final selected = (_age != null && groups.contains(_age)) ? _age! : (groups.contains(babyGroup) ? babyGroup : groups.first);
+    final items = content.stimulationForAge(selected);
+    final done = items.where((i) => content.isStimDone(i.id)).toList();
+    final doneTitles = done.map((e) => e.title).toList();
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
       children: [
@@ -49,11 +53,11 @@ class _GrowthScreenState extends State<GrowthScreen> {
               Expanded(
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<String>(
-                    value: _age,
+                    value: selected,
                     isExpanded: true,
                     style: PbText.value,
-                    items: [for (final k in _groups.keys) DropdownMenuItem(value: k, child: Text(k))],
-                    onChanged: (v) => setState(() => _age = v ?? _age),
+                    items: [for (final k in groups) DropdownMenuItem(value: k, child: Text(k))],
+                    onChanged: (v) => setState(() => _age = v ?? selected),
                   ),
                 ),
               ),
@@ -72,7 +76,7 @@ class _GrowthScreenState extends State<GrowthScreen> {
         ClipRRect(
           borderRadius: BorderRadius.circular(999),
           child: LinearProgressIndicator(
-            value: done.length / items.length,
+            value: items.isEmpty ? 0 : done.length / items.length,
             minHeight: 10,
             color: PbColors.rose,
             backgroundColor: PbColors.roseTint,
@@ -81,24 +85,30 @@ class _GrowthScreenState extends State<GrowthScreen> {
         const SizedBox(height: 20),
         const Text('Stimulasi untuk dicoba', style: PbText.h2),
         const SizedBox(height: 12),
-        for (var i = 0; i < items.length; i++)
+        for (final item in items)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: PbChecklistItem(
-              label: items[i].$1,
-              icon: items[i].$2,
-              checked: done.contains(i),
-              onTap: () => setState(() => done.contains(i) ? done.remove(i) : done.add(i)),
+              label: item.title,
+              icon: iconForKey(item.icon),
+              checked: content.isStimDone(item.id),
+              onTap: () => content.toggleStimulation(item),
             ),
           ),
         const SizedBox(height: 12),
         PbPrimaryButton(
           label: 'Catat milestone',
-          onPressed: done.isEmpty
+          loading: _logging,
+          onPressed: done.isEmpty || _logging
               ? null
-              : () => ScaffoldMessenger.of(context)
-                  .showSnackBar(const SnackBar(content: Text('Milestone dicatat di perangkat'))),
-          // TODO(data): simpan ke tabel MilestoneLog (UUID, childId, namaStimulasi, usiaBulan).
+              : () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  setState(() => _logging = true);
+                  await content.logMilestone(selected, '$selected: ${doneTitles.join(', ')}');
+                  if (!mounted) return;
+                  setState(() => _logging = false);
+                  messenger.showSnackBar(const SnackBar(content: Text('Milestone dicatat dan disinkronkan')));
+                },
         ),
       ],
     );
