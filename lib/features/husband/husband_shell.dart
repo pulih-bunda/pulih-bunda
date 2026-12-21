@@ -3,9 +3,10 @@ import 'package:provider/provider.dart';
 import '../../shared/theme/pb_theme.dart';
 import '../../shared/widgets/pb_widgets.dart';
 import '../auth/auth_provider.dart';
+import '../content/content_provider.dart';
 import '../profile/profile_screen.dart';
 
-/// Peran suami: TIDAK memuat jurnal mood, data bayi, atau jadwal imunisasi ibu.
+/// Peran suami: tidak memuat jurnal mood atau data bayi milik ibu.
 class HusbandShell extends StatefulWidget {
   const HusbandShell({super.key});
   @override
@@ -14,6 +15,12 @@ class HusbandShell extends StatefulWidget {
 
 class _HusbandShellState extends State<HusbandShell> {
   int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    context.read<ContentProvider>().load(null);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -67,7 +74,6 @@ class _HusbandHome extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 20),
-        // Satu ketukan menuju Pertolongan Pertama Bayi Rewel (US3).
         Material(
           color: PbColors.blue,
           borderRadius: BorderRadius.circular(24),
@@ -129,40 +135,34 @@ class _HusbandHome extends StatelessWidget {
   }
 }
 
-class _FussyBabyScreen extends StatefulWidget {
+class _FussyBabyScreen extends StatelessWidget {
   const _FussyBabyScreen();
-  @override
-  State<_FussyBabyScreen> createState() => _FussyBabyScreenState();
-}
-
-class _FussyBabyScreenState extends State<_FussyBabyScreen> {
-  static const _steps = <(String, IconData)>[
-    ('Cek popok, apakah basah atau kotor', Icons.baby_changing_station),
-    ('Apakah bayi lapar? Cek jadwal menyusu', Icons.water_drop_outlined),
-    ('Cek suhu badan bayi dengan lembut', Icons.thermostat),
-    ('Gendong atau bedong dengan nyaman', Icons.back_hand_outlined),
-    ('Bantu sendawa setelah menyusu', Icons.air),
-    ('Redupkan lampu dan kurangi suara', Icons.nightlight_outlined),
-  ];
-  final Set<int> _done = {};
 
   @override
   Widget build(BuildContext context) {
+    final content = context.watch<ContentProvider>();
+    final items = content.checklistForSection('fussy_baby');
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
       children: [
         const PbPageHeader(title: 'Bayi Rewel', showBack: false, blue: true),
         const Text('Tenang, Ayah. Coba satu per satu.', style: PbText.bodySecondary),
         const SizedBox(height: 16),
-        for (var i = 0; i < _steps.length; i++)
+        if (items.isEmpty)
+          const PbCard(
+            child: Text(
+              'Daftar belum termuat. Pastikan perangkat terhubung internet lalu buka kembali.',
+              style: PbText.bodySecondary,
+            ),
+          ),
+        for (final item in items)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: PbChecklistItem(
               blue: true,
-              label: _steps[i].$1,
-              icon: _steps[i].$2,
-              checked: _done.contains(i),
-              onTap: () => setState(() => _done.contains(i) ? _done.remove(i) : _done.add(i)),
+              label: item.title,
+              checked: content.isChecklistDone(item.id),
+              onTap: () => content.toggleChecklist(item),
             ),
           ),
         const SizedBox(height: 8),
@@ -178,23 +178,13 @@ class _FussyBabyScreenState extends State<_FussyBabyScreen> {
   }
 }
 
-class _SupportScreen extends StatefulWidget {
+class _SupportScreen extends StatelessWidget {
   const _SupportScreen();
-  @override
-  State<_SupportScreen> createState() => _SupportScreenState();
-}
-
-class _SupportScreenState extends State<_SupportScreen> {
-  static const _daily = <String>[
-    'Tanyakan kabar Bunda dan dengarkan tanpa menghakimi',
-    'Ambil alih satu tugas rumah hari ini',
-    'Beri waktu Bunda beristirahat tanpa gangguan',
-    'Temani saat kontrol ke bidan/dokter',
-  ];
-  final Set<int> _done = {};
 
   @override
   Widget build(BuildContext context) {
+    final content = context.watch<ContentProvider>();
+    final items = content.checklistForSection('support_daily');
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
       children: [
@@ -216,14 +206,21 @@ class _SupportScreenState extends State<_SupportScreen> {
         const SizedBox(height: 20),
         const Text('Dukungan harian', style: PbText.h2),
         const SizedBox(height: 12),
-        for (var i = 0; i < _daily.length; i++)
+        if (items.isEmpty)
+          const PbCard(
+            child: Text(
+              'Daftar dukungan belum termuat. Pastikan perangkat terhubung internet lalu buka kembali.',
+              style: PbText.bodySecondary,
+            ),
+          ),
+        for (final item in items)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: PbChecklistItem(
               blue: true,
-              label: _daily[i],
-              checked: _done.contains(i),
-              onTap: () => setState(() => _done.contains(i) ? _done.remove(i) : _done.add(i)),
+              label: item.title,
+              checked: content.isChecklistDone(item.id),
+              onTap: () => content.toggleChecklist(item),
             ),
           ),
         const SizedBox(height: 8),
