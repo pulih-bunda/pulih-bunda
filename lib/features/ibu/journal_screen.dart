@@ -48,9 +48,13 @@ class _JournalScreenState extends State<JournalScreen> {
               ? null
               : () async {
                   final messenger = ScaffoldMessenger.of(context);
-                  await m.save(_note.text);
+                  final ok = await m.save(_note.text);
                   _note.clear();
-                  messenger.showSnackBar(const SnackBar(content: Text('Tersimpan di perangkat Bunda')));
+                  messenger.showSnackBar(SnackBar(
+                    content: Text(ok
+                        ? 'Tersimpan dan tersinkron'
+                        : 'Tersimpan di perangkat, akan dikirim saat online'),
+                  ));
                 },
         ),
         const SizedBox(height: 24),
