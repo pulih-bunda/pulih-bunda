@@ -1,11 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
+
 import '../../core/db.dart';
 import '../../core/format.dart';
-import '../../core/sim.dart';
+import '../sync/sync_service.dart';
 
-/// Label tampilan -> nilai enum M2.
-/// TODO(design): konfirmasi pemetaan "Tenang" = 'baik'.
+/// Label tampilan -> nilai enum.
 const moodOptions = <(String, String)>[
   ('Senang', 'senang'),
   ('Tenang', 'baik'),
@@ -31,8 +33,28 @@ class MoodEntry {
 }
 
 class MoodProvider extends ChangeNotifier {
+  MoodProvider() {
+    SyncService.instance.addListener(_onSync);
+  }
+
   String? selected;
   List<MoodEntry> entries = [];
+  DateTime? _lastSeenSync;
+
+  @override
+  void dispose() {
+    SyncService.instance.removeListener(_onSync);
+    super.dispose();
+  }
+
+  void _onSync() {
+    final sync = SyncService.instance;
+    if (!sync.hasSession) return;
+    final last = sync.lastSyncedAt;
+    if (last == null || last == _lastSeenSync) return;
+    _lastSeenSync = last;
+    unawaited(load());
+  }
 
   void select(String? level) {
     selected = level;
@@ -54,10 +76,10 @@ class MoodProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Offline-first: simpan lokal dulu dengan UUID, sinkron belakangan.
-  Future<void> save(String note) async {
+  /// Offline-first: simpan lokal dulu dengan UUID, lalu sinkron ke Supabase.
+  Future<bool> save(String note) async {
     final level = selected;
-    if (level == null) return;
+    if (level == null) return false;
     final db = await AppDb.get();
     await db.insert('mood_entries', {
       'id': const Uuid().v4(),
@@ -65,18 +87,12 @@ class MoodProvider extends ChangeNotifier {
       'moodLevel': level,
       'catatan': note.trim(),
       'tersinkron': 0,
+      'updated_at': isoNow(),
     });
     selected = null;
     await load();
-    sync();
-  }
-
-  /// Simulasi POST /api/mood-entries. Entri ditandai tersinkron hanya setelah sukses.
-  Future<void> sync() async {
-    if (SimServer.mode == SimMode.offline) return;
-    await Future.delayed(const Duration(seconds: 1));
-    final db = await AppDb.get();
-    await db.update('mood_entries', {'tersinkron': 1}, where: 'tersinkron = 0');
+    final ok = await SyncService.instance.sync();
     await load();
+    return ok;
   }
 }
