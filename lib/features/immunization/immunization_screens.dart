@@ -6,7 +6,6 @@ import '../../shared/theme/pb_theme.dart';
 import '../../shared/widgets/pb_widgets.dart';
 import '../auth/auth_provider.dart';
 import 'immunization_provider.dart';
-import 'immunization_repository.dart';
 
 const kRouteS02 = 's02';
 
@@ -14,12 +13,11 @@ Route<T> _route<T>(Widget w, [String? name]) =>
     MaterialPageRoute<T>(builder: (_) => w, settings: RouteSettings(name: name));
 
 class _Shell extends StatelessWidget {
-  const _Shell({required this.title, required this.children, this.bottom, this.onBack, this.showBack = true});
+  const _Shell({required this.title, required this.children, this.bottom, this.onBack});
   final String title;
   final List<Widget> children;
   final Widget? bottom;
   final VoidCallback? onBack;
-  final bool showBack;
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +27,7 @@ class _Shell extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Column(
             children: [
-              PbPageHeader(title: title, onBack: onBack, showBack: showBack),
+              PbPageHeader(title: title, onBack: onBack),
               Expanded(
                 child: ListView(padding: const EdgeInsets.only(top: 8, bottom: 16), children: children),
               ),
@@ -101,7 +99,13 @@ class ImmunizationListScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
-        if (items.isEmpty) const Center(child: CircularProgressIndicator()),
+        if (items.isEmpty)
+          PbCard(
+            child: const Text(
+              'Belum ada jadwal imunisasi. Pastikan perangkat terhubung internet agar jadwal dari data master dapat dimuat.',
+              style: PbText.bodySecondary,
+            ),
+          ),
         for (var i = 0; i < items.length; i++) _TimelineEntry(item: items[i], isFirst: i == 0, isLast: i == items.length - 1),
       ],
     );
@@ -118,7 +122,7 @@ class _TimelineEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final PbChipKind kind;
     final String label;
-    if (item.isDone) {
+    if (item.isDone && item.synced) {
       kind = PbChipKind.done;
       label = 'Selesai';
     } else if (item.isPending) {
@@ -215,7 +219,6 @@ class VaccineDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final item = context.watch<ImmunizationProvider>().byId(itemId);
     if (item == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    final pending = item.isPending;
     return _Shell(
       title: 'Detail Vaksin',
       children: [
@@ -223,10 +226,7 @@ class VaccineDetailScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              PbStatusChip(
-                label: pending ? 'Menunggu sinkron' : 'Akan datang',
-                kind: pending ? PbChipKind.pending : PbChipKind.upcoming,
-              ),
+              PbStatusChip(label: 'Akan datang', kind: PbChipKind.upcoming),
               const SizedBox(height: 16),
               Text(item.name, style: PbText.h2.copyWith(fontSize: 20)),
               const SizedBox(height: 16),
@@ -242,20 +242,9 @@ class VaccineDetailScreen extends StatelessWidget {
       bottom: Padding(
         padding: const EdgeInsets.only(top: 8),
         child: PbPrimaryButton(
-          label: pending ? 'Lihat status pengiriman' : 'Tandai sudah diimunisasi',
-          icon: pending ? null : Icons.vaccines_outlined,
-          onPressed: () {
-            if (pending) {
-              Navigator.of(context).push(_route(ConfirmScreen(
-                itemId: item.id,
-                date: parseIso(item.givenDate!),
-                place: item.place ?? '',
-                startPhase: ConfirmPhase.offline,
-              )));
-            } else {
-              Navigator.of(context).push(_route(DateInputScreen(itemId: item.id)));
-            }
-          },
+          label: 'Tandai sudah diimunisasi',
+          icon: Icons.vaccines_outlined,
+          onPressed: () => Navigator.of(context).push(_route(DateInputScreen(itemId: item.id))),
         ),
       ),
     );
@@ -393,9 +382,9 @@ class _DateInputScreenState extends State<DateInputScreen> {
   }
 }
 
-enum ConfirmPhase { idle, loading, offline, conflict, timeout, error }
+enum ConfirmPhase { idle, loading, queued, error }
 
-/// S05 - Konfirmasi (idle, loading, offline, conflict, timeout, error)
+/// S05 - Konfirmasi (idle, loading, menunggu sinkron, error)
 class ConfirmScreen extends StatefulWidget {
   const ConfirmScreen({
     super.key,
@@ -414,10 +403,8 @@ class ConfirmScreen extends StatefulWidget {
 
 class _ConfirmScreenState extends State<ConfirmScreen> {
   late ConfirmPhase _phase = widget.startPhase;
-  SubmitResult? _conflict;
 
   Future<void> _send(Future<SubmitResult> Function() action) async {
-    final ip = context.read<ImmunizationProvider>();
     setState(() => _phase = ConfirmPhase.loading);
     final r = await action();
     if (!mounted) return;
@@ -425,24 +412,9 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
       case SubmitStatus.success:
         _goStatus();
       case SubmitStatus.queued:
-        setState(() => _phase = ConfirmPhase.offline);
-      case SubmitStatus.conflict:
-        setState(() {
-          _conflict = r;
-          _phase = ConfirmPhase.conflict;
-        });
+        setState(() => _phase = ConfirmPhase.queued);
       case SubmitStatus.error:
         setState(() => _phase = ConfirmPhase.error);
-      case SubmitStatus.timeout:
-        // Jangan menyatakan gagal: cek status ke server dulu.
-        setState(() => _phase = ConfirmPhase.timeout);
-        final ok = await ip.checkStatus(widget.itemId);
-        if (!mounted) return;
-        if (ok) {
-          _goStatus();
-        } else {
-          setState(() => _phase = ConfirmPhase.error);
-        }
     }
   }
 
@@ -463,51 +435,12 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
     );
   }
 
-  Future<void> _useServer() async {
-    final c = _conflict;
-    if (c == null) return;
-    final ip = context.read<ImmunizationProvider>();
-    await ip.acceptServer(widget.itemId, c.serverDate!, c.serverPlace!);
-    if (mounted) _goStatus();
-  }
-
   void _home() => Navigator.of(context).popUntil((r) => r.isFirst);
 
   @override
   Widget build(BuildContext context) {
     final item = context.watch<ImmunizationProvider>().byId(widget.itemId);
     final name = item?.name ?? '';
-
-    if (_phase == ConfirmPhase.timeout) {
-      return Scaffold(
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Column(
-              children: [
-                const Spacer(),
-                const SizedBox(width: 48, height: 48, child: CircularProgressIndicator(color: PbColors.rose)),
-                const SizedBox(height: 20),
-                Text('Memeriksa status', style: PbText.h2.copyWith(fontSize: 20)),
-                const SizedBox(height: 8),
-                const Text(
-                  'Data Bunda aman. Kami memastikan apakah sudah tercatat.',
-                  textAlign: TextAlign.center,
-                  style: PbText.bodySecondary,
-                ),
-                const Spacer(),
-                PbSecondaryButton(label: 'Kembali ke beranda', onPressed: _home),
-                const PbDisclaimer(),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    final conflict = _phase == ConfirmPhase.conflict;
-    final summaryDate = conflict ? fmtDate(parseIso(_conflict!.serverDate!)) : fmtDate(widget.date);
-    final summaryPlace = conflict ? _conflict!.serverPlace! : widget.place;
 
     Widget bottom;
     switch (_phase) {
@@ -522,27 +455,13 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
             onPressed: _submit,
           ),
         ]);
-      case ConfirmPhase.offline:
+      case ConfirmPhase.queued:
         bottom = Column(mainAxisSize: MainAxisSize.min, children: [
           PbSecondaryButton(label: 'Kembali ke beranda', onPressed: _home),
           const SizedBox(height: 12),
-          // Teks sengaja bukan "Coba lagi" agar tidak terkesan data belum tersimpan.
           PbPrimaryButton(label: 'Kirim sekarang', onPressed: _resend),
         ]);
-      case ConfirmPhase.conflict:
-        bottom = Column(mainAxisSize: MainAxisSize.min, children: [
-          PbSecondaryButton(
-            label: 'Periksa jadwal',
-            onPressed: () {
-              context.read<ImmunizationProvider>().load();
-              Navigator.of(context).popUntil((r) => r.settings.name == kRouteS02 || r.isFirst);
-            },
-          ),
-          const SizedBox(height: 12),
-          PbPrimaryButton(label: 'Pakai data server', onPressed: _useServer),
-        ]);
       case ConfirmPhase.error:
-      case ConfirmPhase.timeout:
         bottom = Column(mainAxisSize: MainAxisSize.min, children: [
           PbSecondaryButton(label: 'Kembali ke beranda', onPressed: _home),
           const SizedBox(height: 12),
@@ -554,7 +473,7 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
       title: 'Periksa Kembali',
       onBack: _phase == ConfirmPhase.loading ? () {} : null,
       children: [
-        if (_phase == ConfirmPhase.offline) const PbOfflineBanner(),
+        if (_phase == ConfirmPhase.queued) const PbOfflineBanner(),
         if (_phase == ConfirmPhase.error)
           Container(
             padding: const EdgeInsets.all(16),
@@ -564,29 +483,19 @@ class _ConfirmScreenState extends State<ConfirmScreen> {
               border: Border.all(color: PbColors.border),
             ),
             child: const Text(
-              'Penandaan belum tersimpan di server. Isian Bunda masih aman di perangkat, silakan coba lagi.',
+              'Data sudah tersimpan di perangkat, tetapi belum terkirim ke cloud. Silakan coba kirim ulang saat koneksi tersedia.',
               style: PbText.body,
             ),
           ),
-        if (conflict)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: PbColors.roseTint,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: PbColors.border),
-            ),
-            child: const Text('Jadwal ini sudah ditandai Sudah dari perangkat lain.', style: PbText.bodyBold),
-          ),
-        if (_phase != ConfirmPhase.idle && _phase != ConfirmPhase.loading) const SizedBox(height: 16),
+        if (_phase == ConfirmPhase.queued || _phase == ConfirmPhase.error) const SizedBox(height: 16),
         PbCard(
           child: Column(
             children: [
               _InfoRow('Vaksin', name),
               const _Divider(),
-              _InfoRow(conflict ? 'Tanggal dari server' : 'Tanggal imunisasi', summaryDate, icon: Icons.calendar_today_outlined),
+              _InfoRow('Tanggal imunisasi', fmtDate(widget.date), icon: Icons.calendar_today_outlined),
               const _Divider(),
-              _InfoRow(conflict ? 'Tempat dari server' : 'Tempat', summaryPlace, icon: Icons.place_outlined),
+              _InfoRow('Tempat', widget.place, icon: Icons.place_outlined),
             ],
           ),
         ),
@@ -629,7 +538,10 @@ class StatusScreen extends StatelessWidget {
                       children: [
                         const Text('Imunisasi tercatat', style: PbText.value),
                         const SizedBox(height: 6),
-                        PbStatusChip(label: item.isDone ? 'Sudah' : 'Menunggu sinkron', kind: item.isDone ? PbChipKind.done : PbChipKind.pending),
+                        PbStatusChip(
+                          label: item.isDone ? (item.synced ? 'Sudah' : 'Menunggu sinkron') : 'Belum',
+                          kind: item.isDone && item.synced ? PbChipKind.done : PbChipKind.pending,
+                        ),
                       ],
                     ),
                   ),
