@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/format.dart';
+import '../../core/models.dart';
 import '../../shared/theme/pb_theme.dart';
 import '../../shared/widgets/pb_widgets.dart';
 import '../auth/auth_provider.dart';
+import '../content/content_provider.dart';
 import '../immunization/immunization_provider.dart';
 import '../immunization/immunization_screens.dart';
 import '../mood/mood_provider.dart';
@@ -25,8 +27,9 @@ class _IbuShellState extends State<IbuShell> {
   void initState() {
     super.initState();
     final auth = context.read<AuthProvider>();
-    context.read<ImmunizationProvider>().ensureSetup(auth.childId, auth.babyBirth);
+    context.read<ImmunizationProvider>().ensureSetup(auth.childId!, auth.babyBirth);
     context.read<MoodProvider>().load();
+    context.read<ContentProvider>().load(auth.childId);
   }
 
   @override
@@ -120,9 +123,14 @@ class _IbuHome extends StatelessWidget {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final ip = context.watch<ImmunizationProvider>();
+    final content = context.watch<ContentProvider>();
     final mood = context.read<MoodProvider>();
     final days = DateTime.now().difference(auth.babyBirth).inDays;
     final next = ip.next;
+    final group = ageGroupForMonths(ageInMonths(auth.babyBirth, DateTime.now()));
+    final groupItems = content.stimulationForAge(group);
+    final suggestions = groupItems.isNotEmpty ? groupItems : content.stimulationItems;
+    final todayStim = suggestions.isEmpty ? null : suggestions.first;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
       children: [
@@ -240,8 +248,8 @@ class _IbuHome extends StatelessWidget {
                       Text('Stimulasi hari ini', style: PbText.caption.copyWith(color: PbColors.roseDeep)),
                     ]),
                     const SizedBox(height: 8),
-                    const Text('Ajak bayi bicara sambil menatap wajah',
-                        style: TextStyle(fontFamily: 'Newsreader', fontSize: 22, height: 1.2, color: PbColors.ink)),
+                    Text(todayStim?.title ?? 'Konten stimulasi belum termuat',
+                        style: const TextStyle(fontFamily: 'Newsreader', fontSize: 22, height: 1.2, color: PbColors.ink)),
                   ],
                 ),
               ),
