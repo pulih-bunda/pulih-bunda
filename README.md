@@ -1,90 +1,81 @@
-# Pulih Bunda
+# PulihBunda
 
-Aplikasi mobile Flutter yang membantu ibu baru dan suami pendamping mendapatkan informasi kesehatan yang terstruktur dan dapat dipercaya, mencatat kondisi emosional, serta memantau tumbuh kembang dan imunisasi bayi.
-
-Proyek kelompok mata kuliah **CIE516 — Perancangan Aplikasi Mobile** (Semester Ganjil 2026/2027). Dosen pengampu: Ary Prabowo, S.Komp., M.Kom.
-
-## Anggota Kelompok 4
-
-|Nama|Peran|
-|-|-|
-|Daffa Ludian Fauzan|Front-End (FE)|
-|Dwi Ahmad Maulana|UI/UX|
-|Lucas Gabriel Mahatan|Integration Developer|
-|Nadhif Shoeema Goldist|Project Manager (PM)|
-|Muhammad Riyan Hardiono|UI/UX|
-
-## Latar Belakang
-
-Ibu pasca melahirkan sering merasa cemas dan tidak percaya diri karena sulit menemukan informasi kesehatan yang tepat, sehingga hanya bisa bercerita kepada pasangan. Informasi tentang perawatan bayi, menyusui, imunisasi, dan tumbuh kembang biasanya didapat acak dari media sosial dan sering saling bertentangan.
-
-**Pengguna sasaran:** ibu baru (persona: Ibu Wiwi, 27 tahun, anak pertama) dan suami sebagai pendamping.
-
-**Temuan wawancara** (kualitatif, 3 ibu pasca melahirkan dan 2 suami pendamping):
-
-1. Isu emosional dan baby blues: fluktuasi hormon, cemas mengurus bayi, takut dinilai kurang sempurna.
-2. Informasi tumbuh kembang dan stimulasi sulit didapat, sehingga dibutuhkan satu platform terstruktur.
-3. Suami kurang memahami perannya dan membutuhkan panduan praktis perawatan ibu dan anak.
+Aplikasi Flutter pendamping ibu pasca melahirkan dan suami sebagai pendamping.
+Arsitektur: **Flutter + SQLCipher (SQLite terenkripsi) lokal + Supabase (PostgreSQL, Auth, PostgREST, Row Level Security)**, offline-first dengan sinkronisasi otomatis penuh.
 
 ## Fitur
 
-|Modul|Kebutuhan pengguna|Tanda berhasil|
-|-|-|-|
-|Edukasi Kesehatan Ibu dan Pencegahan Baby Blues|Modul edukasi kesehatan dan jurnal mood harian|Ibu dapat mengakses modul kesehatan pascamelahirkan dan jurnal mood harian|
-|Panduan Stimulasi, Imunisasi dan Tumbuh Kembang|Panduan stimulasi sesuai usia dan pengingat jadwal imunisasi|Pengguna menerima notifikasi imunisasi dan berhasil mencatat milestone stimulasi|
-|Modul Pendampingan Khusus Suami|Akses cepat ke panduan "Pertolongan Pertama Bayi Rewel" dan cara mendampingi emosi istri|Suami dapat membuka halaman "Pertolongan Pertama Bayi Rewel" dalam 1 klik|
+- Login/daftar dengan email + kata sandi (Supabase Auth, konfirmasi email aktif), peran Ibu atau Suami.
+- Lupa kata sandi lewat tautan email (deep link `pulihbunda://reset-password`), ubah kata sandi dari halaman Profil.
+- Kunci aplikasi PIN (disimpan sebagai hash di secure storage) dengan opsi biometrik; aplikasi terkunci otomatis saat masuk background.
+- Semua data pengguna disimpan lebih dulu di SQLite terenkripsi SQLCipher, lalu disinkronkan otomatis ke Supabase saat login, mulai aplikasi, kembali ke foreground, setelah aksi, dan tombol "Sinkronkan sekarang". Konflik diselesaikan last-write-wins berdasarkan `updated_at` UTC.
+- Data tersinkron: profil (nama, peran, pengingat), bayi, jurnal mood, jadwal imunisasi beserta status, progres stimulasi, progres checklist suami, dan catatan milestone.
+- Jadwal imunisasi dibuat dari tabel master `immunization_master` (bukan data dummy), semua status awal `belum`, dan pengingat notifikasi lokal H-1 pukul 09.00 waktu perangkat.
+- Konten edukasi, stimulasi, dan checklist dibaca dari tabel master `articles`, `stimulation_items`, `checklist_items`, di-cache lokal untuk akses offline.
+- Hapus akun permanen melalui RPC `delete_my_account()` (menghapus baris `auth.users` beserta seluruh data terkait), maupun keluar yang menghapus seluruh data lokal.
+- `android:allowBackup="false"` agar data tidak ikut backup perangkat.
 
-## Batasan Aplikasi
+## Setup Supabase (wajib sebelum login)
 
-Aplikasi ini **tidak** menyediakan layanan diagnosis medis langsung atau konsultasi darurat, dan tidak menggantikan peran bidan maupun dokter spesialis.
+Project Supabase: `https://iojesjrhhffgyexmtdta.supabase.co` (publishable key publik already default di `lib/core/supabase_config.dart`, bisa ditimpa lewat `--dart-define`).
 
-## Risiko
+1. Buka **Supabase Dashboard > SQL Editor > New query**.
+2. Salin seluruh isi `supabase/schema.sql`, lalu **Run**. Skrip aman dijalankan ulang. Skrip membuat:
+   - tabel data pengguna: `profiles`, `children`, `mood_entries`, `immunization_schedule`, `stimulation_progress`, `partner_checklist_progress`, `milestone_logs`;
+   - tabel konten master: `immunization_master`, `articles`, `stimulation_items`, `checklist_items`;
+   - RLS + policy (`user_id = auth.uid()` untuk data pengguna, `published = true` untuk konten master);
+   - grant eksplisit untuk role `authenticated`;
+   - fungsi `delete_my_account()`;
+   - seed konten **DRAF** (`published = true`) agar bisa diuji end-to-end.
+3. Buka **Authentication > URL Configuration**:
+   - tambahkan `pulihbunda://reset-password` ke **Redirect URLs** (untuk reset kata sandi di aplikasi);
+   - disarankan mengubah **Site URL** ke alamat yang valid (mis. `https://iojesjrhhffgyexmtdta.supabase.co`) agar tautan konfirmasi email tidak diarahkan ke `localhost`.
+4. **Authentication > Providers > Email**: pastikan Email aktif dan **Confirm email** tetap ON.
+5. Akun QA: daftar dari aplikasi, lalu buka **Authentication > Users** dan klik **Confirm** pada akun QA (atau buka tautan verifikasi di email). SMTP kustom dapat dipasang nanti.
 
-* **Tantangan terbesar:** menjangkau cukup banyak ibu pasca melahirkan dan suami sebagai pengguna aktif untuk uji coba, karena target ini sulit didekati dan topiknya personal.
-* **Mitigasi:** bekerja sama dengan puskesmas atau posyandu.
-* **Risiko lanjutan:** proses izin dan jadwal kerja sama bisa molor dari perkiraan.
+Konten medis pada `schema.sql` hanya draf. **Wajib ditinjau tim medis** (Kemenkes/IDAI) sebelum rilis produksi; perbarui baris di tabel master lewat Table Editor/SQL Editor dan jaga `published = true`. Konten yang ditandai `published = false` tidak akan dikirim ke aplikasi.
 
-## Teknologi
-
-* Flutter (Dart)
-
-## Target Utama 
-Pengguna Android atau IOS
-
-## Sumber
-https://drive.google.com/drive/folders/12SWOF5cf9Lxr695jKQFVSaC72Wnj8VU9
-
-## Struktur Repositori
-
-```
-lib/     kode sumber aplikasi (Dart)
-test/    pengujian
-docs/    dokumentasi dan catatan kontribusi anggota
-android/ ios/ web/ ...   berkas platform bawaan Flutter
-```
-
-## Memulai
-
-Prasyarat: Flutter SDK, Android Studio atau VS Code, dan Git. Pastikan `flutter doctor` tidak menampilkan error pada bagian Flutter dan Android toolchain.
+## Cara menjalankan / build
 
 ```bash
-git clone https://github.com/pulih-bunda/pulih-bunda.git
-cd pulih-bunda
 flutter pub get
-flutter run
+flutter run                       # emulator / HP terhubung
+flutter test                      # unit test logika murni
+flutter analyze
+flutter build apk --release       # build/app/outputs/flutter-apk/app-release.apk
 ```
 
-Pilih emulator Android atau HP Android dengan USB debugging aktif sebagai perangkat.
-
-Untuk membuat APK rilis:
+Override konfigurasi (opsional):
 
 ```bash
-flutter build apk --release
+flutter build apk --release \
+  --dart-define=SUPABASE_URL=https://xxxx.supabase.co \
+  --dart-define=SUPABASE_ANON_KEY=sb_publishable_xxxx
 ```
 
-Hasil: `build/app/outputs/flutter-apk/app-release.apk`. APK juga bisa dibangun lewat GitHub Actions (tab **Actions** > **Build APK**).
+Catatan Android:
+- `MainActivity` memakai `FlutterFragmentActivity` (syarat `local_auth`), manifest memuat izin internet, notifikasi, boot, dan biometrik, serta receiver `flutter_local_notifications`.
+- `compileSdk = 37` dan `desugaring 2.1.4` diperlukan oleh dependensi terbaru (AGP 9.3.1). Pastikan Android SDK Platform 37 terpasang.
+- Build rilis masih memakai signing debug; ganti dengan keystore rilis untuk distribusi Play Store.
 
-## Status
+### GitHub Actions
 
-Tahap awal: proyek Flutter sudah diinisiasi dan kelompok sedang menyiapkan lingkungan kerja serta rancangan antarmuka.
+Workflow `.github/workflows/build-apk.yml` membangun APK rilis. Tambahkan secret repositori (`SUPABASE_URL`, `SUPABASE_ANON_KEY`) bila ingin memakai nilai berbeda dari default.
 
+## Struktur penting
+
+- `lib/core/db.dart` — skema SQLite SQLCipher, kunci acak di secure storage, wipe data.
+- `lib/core/secure_storage.dart` — sesi Supabase di secure storage.
+- `lib/features/sync/sync_service.dart` — mesin sinkronisasi pull/push dan LWW.
+- `lib/features/auth/auth_provider.dart` — Supabase Auth, sesi, profil, reset kata sandi, hapus akun.
+- `lib/features/content/content_provider.dart` — konten master + progres stimulasi/checklist/milestone.
+- `lib/core/notifications.dart` — penjadwalan pengingat imunisasi lokal.
+- `lib/core/app_lock.dart` — PIN hash + biometrik.
+- `supabase/schema.sql` — skema, RLS, grant, RPC hapus akun, seed draf.
+
+## Batasan yang diketahui
+
+- Belum ada panel admin di aplikasi; pengelolaan konten dan akun QA dilakukan lewat Supabase Dashboard.
+- Tema gelap belum dibuat.
+- Ikon memakai Material Icons; font kustom memakai font sistem.
+- Pengujian end-to-end dua perangkat dengan data nyata memerlukan `schema.sql` dijalankan dan akun QA dikonfirmasi manual.
