@@ -59,7 +59,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             final d = await showDatePicker(
               context: ctx,
               initialDate: birth,
-              firstDate: DateTime(now.year - 3),
+              firstDate: DateTime(2000),
               lastDate: now,
             );
             if (d == null) return;
