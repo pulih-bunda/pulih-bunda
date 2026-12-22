@@ -456,7 +456,7 @@ class _BabyProfileScreenState extends State<BabyProfileScreen> {
     final d = await showDatePicker(
       context: context,
       initialDate: _birth ?? now,
-      firstDate: DateTime(now.year - 3),
+      firstDate: DateTime(2000),
       lastDate: now,
     );
     if (d != null) {
