@@ -31,11 +31,18 @@ class ContentProvider extends ChangeNotifier {
 
   void _onSync() {
     final sync = SyncService.instance;
-    if (!sync.hasSession) return;
+    if (!sync.hasSession) {
+      _lastSeenSync = null;
+      _childId = null;
+      _stimDone.clear();
+      _checklistDone.clear();
+      return;
+    }
     final last = sync.lastSyncedAt;
     if (last == null || last == _lastSeenSync) return;
     _lastSeenSync = last;
-    unawaited(load(_childId));
+    final childId = _childId;
+    if (childId != null) unawaited(load(childId));
   }
 
   Future<void> load(String? childId) async {

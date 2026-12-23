@@ -49,7 +49,12 @@ class MoodProvider extends ChangeNotifier {
 
   void _onSync() {
     final sync = SyncService.instance;
-    if (!sync.hasSession) return;
+    if (!sync.hasSession) {
+      _lastSeenSync = null;
+      selected = null;
+      entries = [];
+      return;
+    }
     final last = sync.lastSyncedAt;
     if (last == null || last == _lastSeenSync) return;
     _lastSeenSync = last;

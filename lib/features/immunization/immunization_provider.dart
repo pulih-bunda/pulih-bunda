@@ -24,8 +24,6 @@ class ImmunizationProvider extends ChangeNotifier {
   List<Immunization> items = [];
   bool reminderOn = true;
 
-  String? _childId;
-  DateTime? _birth;
   DateTime? _lastSeenSync;
 
   @override
@@ -36,7 +34,12 @@ class ImmunizationProvider extends ChangeNotifier {
 
   void _onSync() {
     final sync = SyncService.instance;
-    if (!sync.hasSession) return;
+    if (!sync.hasSession) {
+      _lastSeenSync = null;
+      items = [];
+      reminderOn = true;
+      return;
+    }
     final last = sync.lastSyncedAt;
     if (last == null || last == _lastSeenSync) return;
     _lastSeenSync = last;
@@ -54,10 +57,20 @@ class ImmunizationProvider extends ChangeNotifier {
   }
 
   Future<void> _refreshLocal() async {
-    final childId = _childId;
-    final birth = _birth;
-    if (childId != null && birth != null) {
-      await repo.setupForChild(childId, birth);
+    final db = await AppDb.get();
+    final child = currentChildForSchedule(
+      await db.query('children', orderBy: 'updated_at DESC', limit: 1),
+    );
+    if (child != null) {
+      // Jangan buat baris baru dari jalur sinkron; ensureSetup yang membuat agar tidak ganda.
+      final rows = await db.query(
+        'immunization_schedule',
+        columns: ['id'],
+        where: 'childId = ?',
+        whereArgs: [child.id],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) await repo.setupForChild(child.id, child.birth);
     }
     await load();
     _rescheduleNotifications();
@@ -65,8 +78,6 @@ class ImmunizationProvider extends ChangeNotifier {
 
   /// Dipanggil setelah login / profil bayi tersimpan.
   Future<void> ensureSetup(String childId, DateTime birth) async {
-    _childId = childId;
-    _birth = birth;
     await repo.setupForChild(childId, birth);
     await load();
     if (reminderOn) {
@@ -79,8 +90,6 @@ class ImmunizationProvider extends ChangeNotifier {
   }
 
   Future<void> setupForChild(String childId, DateTime birth) async {
-    _childId = childId;
-    _birth = birth;
     await repo.setupForChild(childId, birth);
     await load();
     await SyncService.instance.sync();
@@ -155,4 +164,15 @@ class ImmunizationProvider extends ChangeNotifier {
     if (err.contains('koneksi')) return const SubmitResult(SubmitStatus.queued);
     return const SubmitResult(SubmitStatus.error);
   }
+}
+
+/// Bayi milik pengguna saat ini dari tabel lokal; null bila belum ada.
+/// Jadwal tidak boleh dihitung dari identitas bayi akun sebelumnya.
+({String id, DateTime birth})? currentChildForSchedule(List<Map<String, Object?>> children) {
+  if (children.isEmpty) return null;
+  final row = children.first;
+  final id = row['id'] as String?;
+  final birth = DateTime.tryParse((row['birth_date'] as String?) ?? '');
+  if (id == null || id.isEmpty || birth == null) return null;
+  return (id: id, birth: birth);
 }
