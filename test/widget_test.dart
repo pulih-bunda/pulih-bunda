@@ -84,6 +84,19 @@ void main() {
     expect(friendlyAuthError(Exception('User already registered')), contains('sudah terdaftar'));
   });
 
+  test('roleMismatchError menolak peran yang tidak sesuai akun', () {
+    expect(roleMismatchError(storedRole: null, chosenRole: UserRole.suami), isNull);
+    expect(roleMismatchError(storedRole: 'ibu', chosenRole: UserRole.ibu), isNull);
+    expect(
+      roleMismatchError(storedRole: 'ibu', chosenRole: UserRole.suami),
+      'Akun ini terdaftar sebagai Ibu. Silakan masuk melalui pilihan Ibu.',
+    );
+    expect(
+      roleMismatchError(storedRole: 'suami', chosenRole: UserRole.ibu),
+      contains('terdaftar sebagai Suami'),
+    );
+  });
+
   test('label mood tampil sesuai nilai', () {
     expect(moodLabel('senang'), 'Senang');
     expect(moodLabel('baik'), 'Tenang');

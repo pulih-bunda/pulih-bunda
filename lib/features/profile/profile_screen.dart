@@ -8,6 +8,229 @@ import '../immunization/immunization_provider.dart';
 import '../sync/sync_service.dart';
 import 'app_lock_screen.dart';
 
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({required this.initialName});
+  final String initialName;
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final TextEditingController _ctl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctl = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Ubah nama'),
+      content: TextField(
+        controller: _ctl,
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        decoration: const InputDecoration(hintText: 'Nama lengkap'),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+        TextButton(
+          onPressed: () => Navigator.pop(context, _ctl.text.trim()),
+          child: const Text('Simpan'),
+        ),
+      ],
+    );
+  }
+}
+
+class _BabyDialog extends StatefulWidget {
+  const _BabyDialog({required this.name, required this.birth, required this.gender});
+  final String name;
+  final DateTime birth;
+  final String gender;
+  @override
+  State<_BabyDialog> createState() => _BabyDialogState();
+}
+
+class _BabyDialogState extends State<_BabyDialog> {
+  late final TextEditingController _nameCtl;
+  late final TextEditingController _birthCtl;
+  late DateTime _birth;
+  late String _gender;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtl = TextEditingController(text: widget.name);
+    _birthCtl = TextEditingController(text: fmtDate(widget.birth));
+    _birth = widget.birth;
+    _gender = widget.gender;
+  }
+
+  @override
+  void dispose() {
+    _nameCtl.dispose();
+    _birthCtl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _birth,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now(),
+    );
+    if (d == null || !mounted) return;
+    setState(() {
+      _birth = d;
+      _birthCtl.text = fmtDate(d);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Ubah profil bayi'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _nameCtl,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Nama anak'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _birthCtl,
+              readOnly: true,
+              onTap: _pickDate,
+              decoration: const InputDecoration(
+                labelText: 'Tanggal lahir',
+                suffixIcon: Icon(Icons.calendar_today_outlined, size: 20),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                for (final g in const ['laki-laki', 'perempuan']) ...[
+                  Expanded(
+                    child: ChoiceChip(
+                      label: Text(g == 'laki-laki' ? 'Laki-laki' : 'Perempuan'),
+                      selected: _gender == g,
+                      onSelected: (_) => setState(() => _gender = g),
+                    ),
+                  ),
+                  if (g == 'laki-laki') const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+        TextButton(
+          onPressed: () => Navigator.pop(
+            context,
+            (name: _nameCtl.text.trim(), birth: _birth, gender: _gender),
+          ),
+          child: const Text('Simpan'),
+        ),
+      ],
+    );
+  }
+}
+
+class _PasswordDialog extends StatefulWidget {
+  const _PasswordDialog();
+  @override
+  State<_PasswordDialog> createState() => _PasswordDialogState();
+}
+
+class _PasswordDialogState extends State<_PasswordDialog> {
+  final _pass = TextEditingController();
+  final _confirm = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _pass.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_pass.text.length < 8) {
+      setState(() => _error = 'Kata sandi minimal 8 karakter');
+      return;
+    }
+    if (_pass.text != _confirm.text) {
+      setState(() => _error = 'Konfirmasi belum sama');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final err = await context.read<AuthProvider>().changePassword(_pass.text);
+    if (!mounted) return;
+    if (err != null) {
+      setState(() {
+        _busy = false;
+        _error = err;
+      });
+      return;
+    }
+    Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Ubah kata sandi'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _pass,
+            obscureText: true,
+            decoration: const InputDecoration(labelText: 'Kata sandi baru', hintText: 'Minimal 8 karakter'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _confirm,
+            obscureText: true,
+            decoration: InputDecoration(labelText: 'Ulangi kata sandi baru', errorText: _error),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context, false),
+          child: const Text('Batal'),
+        ),
+        TextButton(
+          onPressed: _busy ? null : _submit,
+          child: _busy
+              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Text('Simpan'),
+        ),
+      ],
+    );
+  }
+}
+
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
   @override
@@ -18,27 +241,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _syncing = false;
 
   Future<void> _editName(AuthProvider auth) async {
-    final ctl = TextEditingController(text: auth.name);
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Ubah nama'),
-        content: TextField(
-          controller: ctl,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(hintText: 'Nama lengkap'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, ctl.text.trim()),
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
+      builder: (_) => _NameDialog(initialName: auth.name),
     );
-    ctl.dispose();
     if (name == null || name.isEmpty || name == auth.name) return;
     await auth.updateName(name);
     if (!mounted) return;
@@ -46,84 +252,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _editBaby(AuthProvider auth) async {
-    final nameCtl = TextEditingController(text: auth.babyName);
-    final birthCtl = TextEditingController(text: fmtDate(auth.babyBirth));
-    var birth = auth.babyBirth;
-    var gender = auth.babyGender;
-    final saved = await showDialog<bool>(
+    final result = await showDialog<({String name, DateTime birth, String gender})>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) {
-          Future<void> pick() async {
-            final now = DateTime.now();
-            final d = await showDatePicker(
-              context: ctx,
-              initialDate: birth,
-              firstDate: DateTime(2000),
-              lastDate: now,
-            );
-            if (d == null) return;
-            setLocal(() {
-              birth = d;
-              birthCtl.text = fmtDate(d);
-            });
-          }
-
-          return AlertDialog(
-            title: const Text('Ubah profil bayi'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: nameCtl,
-                    textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(labelText: 'Nama anak'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: birthCtl,
-                    readOnly: true,
-                    onTap: pick,
-                    decoration: const InputDecoration(labelText: 'Tanggal lahir', suffixIcon: Icon(Icons.calendar_today_outlined, size: 20)),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      for (final g in const ['laki-laki', 'perempuan']) ...[
-                        Expanded(
-                          child: ChoiceChip(
-                            label: Text(g == 'laki-laki' ? 'Laki-laki' : 'Perempuan'),
-                            selected: gender == g,
-                            onSelected: (_) => setLocal(() => gender = g),
-                          ),
-                        ),
-                        if (g == 'laki-laki') const SizedBox(width: 8),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Simpan')),
-            ],
-          );
-        },
-      ),
+      builder: (_) => _BabyDialog(name: auth.babyName, birth: auth.babyBirth, gender: auth.babyGender),
     );
-    if (saved != true) {
-      nameCtl.dispose();
-      birthCtl.dispose();
-      return;
-    }
-    final name = nameCtl.text.trim();
-    nameCtl.dispose();
-    birthCtl.dispose();
-    if (name.isEmpty) return;
+    if (result == null || result.name.isEmpty || !mounted) return;
     final imun = context.read<ImmunizationProvider>();
-    await auth.saveChild(name: name, birth: birth, gender: gender);
+    await auth.saveChild(name: result.name, birth: result.birth, gender: result.gender);
     final childId = auth.childId;
     if (childId != null && mounted) await imun.ensureSetup(childId, auth.babyBirth);
     if (!mounted) return;
@@ -135,72 +270,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _changePassword() async {
-    final pass = TextEditingController();
-    final confirm = TextEditingController();
-    String? error;
-    var busy = false;
     final ok = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Ubah kata sandi'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: pass,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: 'Kata sandi baru', hintText: 'Minimal 8 karakter'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: confirm,
-                obscureText: true,
-                decoration: InputDecoration(labelText: 'Ulangi kata sandi baru', errorText: error),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: busy ? null : () => Navigator.pop(ctx, false),
-              child: const Text('Batal'),
-            ),
-            TextButton(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      if (pass.text.length < 8) {
-                        setLocal(() => error = 'Kata sandi minimal 8 karakter');
-                        return;
-                      }
-                      if (pass.text != confirm.text) {
-                        setLocal(() => error = 'Konfirmasi belum sama');
-                        return;
-                      }
-                      setLocal(() {
-                        busy = true;
-                        error = null;
-                      });
-                      final err = await context.read<AuthProvider>().changePassword(pass.text);
-                      if (!ctx.mounted) return;
-                      if (err != null) {
-                        setLocal(() {
-                          busy = false;
-                          error = err;
-                        });
-                        return;
-                      }
-                      Navigator.pop(ctx, true);
-                    },
-              child: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Simpan'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => const _PasswordDialog(),
     );
-    pass.dispose();
-    confirm.dispose();
     if (ok == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kata sandi diperbarui')));
     }

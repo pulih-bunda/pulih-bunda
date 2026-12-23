@@ -74,21 +74,25 @@ class AppLock extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> unlockWithBiometric() async {
-    if (!biometricEnabled) return false;
+  Future<bool> authenticateBiometric() async {
     try {
-      final ok = await _auth.authenticate(
-        localizedReason: 'Buka kunci PulihBunda',
+      return await _auth.authenticate(
+        localizedReason: 'Verifikasi biometrik PulihBunda',
         biometricOnly: true,
       );
-      if (ok) {
-        locked = false;
-        notifyListeners();
-      }
-      return ok;
     } catch (_) {
       return false;
     }
+  }
+
+  Future<bool> unlockWithBiometric() async {
+    if (!biometricEnabled) return false;
+    final ok = await authenticateBiometric();
+    if (ok) {
+      locked = false;
+      notifyListeners();
+    }
+    return ok;
   }
 
   Future<void> removePin() async {

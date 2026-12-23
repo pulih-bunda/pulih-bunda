@@ -47,16 +47,26 @@ class PulihBundaApp extends StatefulWidget {
 }
 
 class _PulihBundaAppState extends State<PulihBundaApp> with WidgetsBindingObserver {
+  final _navKey = GlobalKey<NavigatorState>();
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    AppLock.instance.addListener(_onLockChanged);
   }
 
   @override
   void dispose() {
+    AppLock.instance.removeListener(_onLockChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _onLockChanged() {
+    if (AppLock.instance.locked) {
+      _navKey.currentState?.popUntil((r) => r.isFirst);
+    }
   }
 
   @override
@@ -80,6 +90,7 @@ class _PulihBundaAppState extends State<PulihBundaApp> with WidgetsBindingObserv
         ChangeNotifierProvider.value(value: SyncService.instance),
       ],
       child: MaterialApp(
+        navigatorKey: _navKey,
         title: 'PulihBunda',
         debugShowCheckedModeBanner: false,
         theme: buildPbTheme(),

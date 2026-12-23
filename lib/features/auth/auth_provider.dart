@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -32,6 +34,8 @@ class AuthProvider extends ChangeNotifier {
   bool reminderOn = true;
   /// True saat pengguna membuka tautan reset kata sandi dari email.
   bool recoveringPassword = false;
+  static const authRedirectUri = 'pulihbunda://reset-password';
+  bool _authInFlight = false;
 
   SupabaseClient get _client => Supabase.instance.client;
 
@@ -54,6 +58,9 @@ class AuthProvider extends ChangeNotifier {
       if (state.event == AuthChangeEvent.passwordRecovery) {
         recoveringPassword = true;
         notifyListeners();
+      } else if (state.event == AuthChangeEvent.signedIn && state.session != null) {
+        // Tautan verifikasi email masuk lewat deep link dan langsung membuat sesi.
+        unawaited(_handleExternalSignIn(state.session!.user));
       }
     });
     final user = _client.auth.currentUser;
@@ -123,6 +130,18 @@ class AuthProvider extends ChangeNotifier {
     return true;
   }
 
+  Future<void> _handleExternalSignIn(User user) async {
+    if (loggedIn || _authInFlight) return;
+    _authInFlight = true;
+    try {
+      await _establishSession(user);
+    } catch (_) {
+      // Biarkan pengguna masuk manual bila pemulihan sesi dari tautan gagal.
+    } finally {
+      _authInFlight = false;
+    }
+  }
+
   Future<String?> _establishSession(User user, {UserRole? chosenRole}) async {
     userId = user.id;
     email = user.email ?? '';
@@ -149,6 +168,7 @@ class AuthProvider extends ChangeNotifier {
     required String email,
     required String password,
   }) async {
+    _authInFlight = true;
     try {
       final res = await _client.auth.signInWithPassword(
         email: email.trim().toLowerCase(),
@@ -156,9 +176,21 @@ class AuthProvider extends ChangeNotifier {
       );
       final user = res.user;
       if (user == null) return 'Gagal masuk. Coba lagi.';
+      final mismatch = roleMismatchError(
+        storedRole: (user.userMetadata ?? {})['role'] as String?,
+        chosenRole: role,
+      );
+      if (mismatch != null) {
+        try {
+          await _client.auth.signOut(scope: SignOutScope.local);
+        } catch (_) {}
+        return mismatch;
+      }
       return await _establishSession(user, chosenRole: role);
     } catch (e) {
       return friendlyAuthError(e);
+    } finally {
+      _authInFlight = false;
     }
   }
 
@@ -168,11 +200,13 @@ class AuthProvider extends ChangeNotifier {
     required String password,
     required UserRole role,
   }) async {
+    _authInFlight = true;
     try {
       final res = await _client.auth.signUp(
         email: email.trim().toLowerCase(),
         password: password,
         data: {'name': name.trim(), 'role': role.name},
+        emailRedirectTo: authRedirectUri,
       );
       final user = res.user;
       if (user == null) return const RegisterResult(error: 'Pendaftaran gagal. Coba lagi.');
@@ -186,6 +220,8 @@ class AuthProvider extends ChangeNotifier {
       return RegisterResult(error: err);
     } catch (e) {
       return RegisterResult(error: friendlyAuthError(e));
+    } finally {
+      _authInFlight = false;
     }
   }
 
@@ -193,7 +229,7 @@ class AuthProvider extends ChangeNotifier {
     try {
       await _client.auth.resetPasswordForEmail(
         email.trim().toLowerCase(),
-        redirectTo: 'pulihbunda://reset-password',
+        redirectTo: authRedirectUri,
       );
       return null;
     } catch (e) {
@@ -203,6 +239,7 @@ class AuthProvider extends ChangeNotifier {
 
   /// Selesai dari tautan reset: simpan kata sandi baru lalu masuk ke aplikasi.
   Future<String?> completePasswordRecovery(String newPassword) async {
+    _authInFlight = true;
     try {
       final res = await _client.auth.updateUser(UserAttributes(password: newPassword));
       recoveringPassword = false;
@@ -211,6 +248,8 @@ class AuthProvider extends ChangeNotifier {
       return await _establishSession(user);
     } catch (e) {
       return friendlyAuthError(e);
+    } finally {
+      _authInFlight = false;
     }
   }
 
@@ -319,6 +358,15 @@ class AuthProvider extends ChangeNotifier {
     await _wipeAndReset();
     return null;
   }
+}
+
+/// Galat bila peran yang dipilih saat masuk tidak sesuai peran akun.
+String? roleMismatchError({required String? storedRole, required UserRole chosenRole}) {
+  if (storedRole == null) return null;
+  final stored = storedRole == 'suami' ? UserRole.suami : UserRole.ibu;
+  if (stored == chosenRole) return null;
+  final label = stored == UserRole.ibu ? 'Ibu' : 'Suami';
+  return 'Akun ini terdaftar sebagai $label. Silakan masuk melalui pilihan $label.';
 }
 
 String friendlyAuthError(Object e) {

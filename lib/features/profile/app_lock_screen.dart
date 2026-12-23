@@ -254,7 +254,7 @@ class _AppLockSettingsScreenState extends State<AppLockSettingsScreen> {
                               onChanged: _canBio
                                   ? (v) async {
                                       if (v) {
-                                        final ok = await lock.unlockWithBiometric();
+                                        final ok = await lock.authenticateBiometric();
                                         if (!ok) return;
                                         await lock.setBiometricEnabled(true);
                                       } else {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:sqflite_sqlcipher/sqflite.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/db.dart';
@@ -101,7 +102,7 @@ class SyncService extends ChangeNotifier {
 
   // ---------------------------------------------------------------- pull
 
-  Future<void> _pullProfiles(db, SupabaseClient client, String uid) async {
+  Future<void> _pullProfiles(Database db, SupabaseClient client, String uid) async {
     final rows = await client.from('profiles').select().eq('id', uid);
     for (final r in rows) {
       await _mergeRow(
@@ -121,7 +122,7 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _pullChildren(db, SupabaseClient client, String uid) async {
+  Future<void> _pullChildren(Database db, SupabaseClient client, String uid) async {
     final rows = await client.from('children').select().eq('user_id', uid);
     for (final r in rows) {
       await _mergeRow(
@@ -141,7 +142,7 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _pullMood(db, SupabaseClient client, String uid) async {
+  Future<void> _pullMood(Database db, SupabaseClient client, String uid) async {
     final rows = await client.from('mood_entries').select().eq('user_id', uid);
     for (final r in rows) {
       await _mergeRow(
@@ -161,7 +162,7 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _pullImmunization(db, SupabaseClient client, String uid) async {
+  Future<void> _pullImmunization(Database db, SupabaseClient client, String uid) async {
     final rows = await client.from('immunization_schedule').select().eq('user_id', uid);
     for (final r in rows) {
       await _mergeRow(
@@ -186,7 +187,7 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _pullStimulationProgress(db, SupabaseClient client, String uid) async {
+  Future<void> _pullStimulationProgress(Database db, SupabaseClient client, String uid) async {
     final rows = await client.from('stimulation_progress').select().eq('user_id', uid);
     for (final r in rows) {
       await _mergeRow(
@@ -207,7 +208,7 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _pullPartnerProgress(db, SupabaseClient client, String uid) async {
+  Future<void> _pullPartnerProgress(Database db, SupabaseClient client, String uid) async {
     final rows = await client.from('partner_checklist_progress').select().eq('user_id', uid);
     for (final r in rows) {
       await _mergeRow(
@@ -226,7 +227,7 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _pullMilestones(db, SupabaseClient client, String uid) async {
+  Future<void> _pullMilestones(Database db, SupabaseClient client, String uid) async {
     final rows = await client.from('milestone_logs').select().eq('user_id', uid);
     for (final r in rows) {
       await _mergeRow(
@@ -249,7 +250,7 @@ class SyncService extends ChangeNotifier {
 
   /// Gabungkan satu baris cloud ke lokal. Jika lokal lebih baru & masih dirty, lokal dipertahankan.
   Future<void> _mergeRow(
-    db, {
+    Database db, {
     required String table,
     required String id,
     required String? remoteUpdated,
@@ -270,12 +271,16 @@ class SyncService extends ChangeNotifier {
 
   // ---------------------------------------------------------------- push
 
-  Future<List<Map<String, dynamic>>> _dirty(db, String table) async {
+  Future<List<Map<String, dynamic>>> _dirty(Database db, String table) async {
     final rows = await db.query(table, where: 'tersinkron = 0');
     return rows.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
-  Future<void> _markSynced(db, String table, List<String> ids) async {
+  @visibleForTesting
+  Future<List<Map<String, dynamic>>> dirtyRows(Database db, String table) =>
+      _dirty(db, table);
+
+  Future<void> _markSynced(Database db, String table, List<String> ids) async {
     if (ids.isEmpty) return;
     final batch = db.batch();
     for (final id in ids) {
@@ -284,7 +289,7 @@ class SyncService extends ChangeNotifier {
     await batch.commit(noResult: true);
   }
 
-  Future<void> _pushChildren(db, SupabaseClient client, String uid) async {
+  Future<void> _pushChildren(Database db, SupabaseClient client, String uid) async {
     final rows = await _dirty(db, 'children');
     if (rows.isEmpty) return;
     final payload = rows
@@ -301,7 +306,7 @@ class SyncService extends ChangeNotifier {
     await _markSynced(db, 'children', rows.map((r) => r['id'] as String).toList());
   }
 
-  Future<void> _pushProfiles(db, SupabaseClient client, String uid) async {
+  Future<void> _pushProfiles(Database db, SupabaseClient client, String uid) async {
     final rows = await _dirty(db, 'profiles');
     final own = rows.where((r) => r['id'] == uid).toList();
     if (own.isEmpty) return;
@@ -318,7 +323,7 @@ class SyncService extends ChangeNotifier {
     await _markSynced(db, 'profiles', [uid]);
   }
 
-  Future<void> _pushMood(db, SupabaseClient client, String uid) async {
+  Future<void> _pushMood(Database db, SupabaseClient client, String uid) async {
     final rows = await _dirty(db, 'mood_entries');
     if (rows.isEmpty) return;
     final payload = rows
@@ -335,7 +340,7 @@ class SyncService extends ChangeNotifier {
     await _markSynced(db, 'mood_entries', rows.map((r) => r['id'] as String).toList());
   }
 
-  Future<void> _pushImmunization(db, SupabaseClient client, String uid) async {
+  Future<void> _pushImmunization(Database db, SupabaseClient client, String uid) async {
     final rows = await _dirty(db, 'immunization_schedule');
     if (rows.isEmpty) return;
     final payload = rows
@@ -357,7 +362,7 @@ class SyncService extends ChangeNotifier {
     await _markSynced(db, 'immunization_schedule', rows.map((r) => r['id'] as String).toList());
   }
 
-  Future<void> _pushStimulationProgress(db, SupabaseClient client, String uid) async {
+  Future<void> _pushStimulationProgress(Database db, SupabaseClient client, String uid) async {
     final rows = await _dirty(db, 'stimulation_progress');
     if (rows.isEmpty) return;
     final payload = rows
@@ -375,7 +380,7 @@ class SyncService extends ChangeNotifier {
     await _markSynced(db, 'stimulation_progress', rows.map((r) => r['id'] as String).toList());
   }
 
-  Future<void> _pushPartnerProgress(db, SupabaseClient client, String uid) async {
+  Future<void> _pushPartnerProgress(Database db, SupabaseClient client, String uid) async {
     final rows = await _dirty(db, 'partner_checklist_progress');
     if (rows.isEmpty) return;
     final payload = rows
@@ -391,7 +396,7 @@ class SyncService extends ChangeNotifier {
     await _markSynced(db, 'partner_checklist_progress', rows.map((r) => r['id'] as String).toList());
   }
 
-  Future<void> _pushMilestones(db, SupabaseClient client, String uid) async {
+  Future<void> _pushMilestones(Database db, SupabaseClient client, String uid) async {
     final rows = await _dirty(db, 'milestone_logs');
     if (rows.isEmpty) return;
     final payload = rows
@@ -411,7 +416,7 @@ class SyncService extends ChangeNotifier {
 
   // ---------------------------------------------------------------- master content
 
-  Future<void> _pullMaster(db, SupabaseClient client) async {
+  Future<void> _pullMaster(Database db, SupabaseClient client) async {
     final imunisasi =
         await client.from('immunization_master').select().eq('published', true).order('urutan');
     final articles =
